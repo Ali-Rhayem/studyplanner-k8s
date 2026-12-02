@@ -1,0 +1,25 @@
+# dependencies / build output
+node_modules/
+dist/
+
+# secrets - never commit these
+.env
+.env.*
+!.env.example
+*.pem
+kubeconfig*
+k3s.yaml
+helm/myapp/values-secret.yaml
+
+# helm
+helm/myapp/charts/*.tgz
+
+# logs / OS / editors
+*.log
+.vscode/*
+.idea/
+.DS_Store
+Thumbs.db
+
+# screenshots for the report live outside the repo
+screenshots/

@@ -1,0 +1,49 @@
+server {
+    listen 80;
+    server_name _;
+
+    root /usr/share/nginx/html;
+    index index.html;
+
+    server_tokens off;
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options SAMEORIGIN always;
+    add_header Referrer-Policy strict-origin-when-cross-origin always;
+
+    gzip on;
+    gzip_types text/css application/javascript application/json image/svg+xml;
+
+    # DNS server taken from /etc/resolv.conf at start-up (the nginx image does this when
+    # NGINX_ENTRYPOINT_LOCAL_RESOLVERS is set): 127.0.0.11 in Docker, kube-dns in Kubernetes.
+    # Using a variable in proxy_pass means nginx resolves the backend name per request,
+    # so this container still starts if the backend is not up yet.
+    # NOTE: nginx's resolver ignores search domains, so in Kubernetes BACKEND_URL must be
+    # the full name, e.g. http://backend.m2-project.svc.cluster.local:5000
+    resolver ${NGINX_LOCAL_RESOLVERS} valid=10s ipv6=off;
+
+    location /api/ {
+        set $backend_upstream ${BACKEND_URL};
+        proxy_pass $backend_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location = /api {
+        set $backend_upstream ${BACKEND_URL};
+        proxy_pass $backend_upstream;
+    }
+
+    # long cache for the hashed files Vite generates
+    location /assets/ {
+        expires 30d;
+        add_header Cache-Control "public, immutable";
+    }
+
+    # React Router: unknown paths go to index.html (client-side routing)
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}
