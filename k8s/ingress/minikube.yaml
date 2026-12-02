@@ -1,0 +1,23 @@
+# Part 4 - Ingress for minikube (NGINX ingress controller: minikube addons enable ingress)
+# Browser -> Ingress -> frontend Service -> nginx pods -> /api -> backend Service -> MySQL
+# Open http://studyplanner.local  (add it to the hosts file, see docs/STEPS.md 4.9)
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: studyplanner
+  namespace: m2-project
+  labels:
+    app.kubernetes.io/part-of: studyplanner
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: studyplanner.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80

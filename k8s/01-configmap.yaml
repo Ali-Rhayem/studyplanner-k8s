@@ -1,0 +1,21 @@
+# Part 7 - non-secret configuration, injected into the pods as environment variables
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: studyplanner-config
+  namespace: m2-project
+  labels:
+    app.kubernetes.io/part-of: studyplanner
+data:
+  # database connection (DB_HOST = name of the MySQL Service -> resolved by cluster DNS)
+  DB_HOST: "mysql"
+  DB_PORT: "3306"
+  DB_NAME: "studyplanner"
+  DB_USER: "studyplanner"
+  # backend settings
+  PORT: "5000"
+  NODE_ENV: "production"
+  JWT_EXPIRES_IN: "2h"
+  SEED_DEMO: "true"
+  # frontend: where nginx forwards /api (full DNS name, nginx does not use search domains)
+  BACKEND_URL: "http://backend.m2-project.svc.cluster.local:5000"

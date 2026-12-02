@@ -1,0 +1,80 @@
+# Part 4 - the database. A StatefulSet keeps a stable identity (mysql-0) and the data lives
+# on the PersistentVolumeClaim, so deleting the pod does not lose any data.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mysql
+  namespace: m2-project
+  labels:
+    app.kubernetes.io/name: mysql
+    app.kubernetes.io/part-of: studyplanner
+spec:
+  serviceName: mysql
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mysql
+  template:
+    metadata:
+      labels:
+        app: mysql
+        app.kubernetes.io/name: mysql
+        app.kubernetes.io/part-of: studyplanner
+    spec:
+      # do not inject the old-style MYSQL_PORT / BACKEND_PORT ... variables into the pods
+      enableServiceLinks: false
+      containers:
+        - name: mysql
+          image: mysql:8.0
+          args: ["--performance-schema=OFF", "--innodb-buffer-pool-size=64M", "--max-connections=100"]
+          ports:
+            - name: mysql
+              containerPort: 3306
+          env:
+            # Secret as environment variables
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: studyplanner-secret
+                  key: MYSQL_ROOT_PASSWORD
+            - name: MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: studyplanner-secret
+                  key: DB_PASSWORD
+            # ConfigMap as environment variables
+            - name: MYSQL_DATABASE
+              valueFrom:
+                configMapKeyRef:
+                  name: studyplanner-config
+                  key: DB_NAME
+            - name: MYSQL_USER
+              valueFrom:
+                configMapKeyRef:
+                  name: studyplanner-config
+                  key: DB_USER
+          volumeMounts:
+            - name: mysql-data
+              mountPath: /var/lib/mysql
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$MYSQL_ROOT_PASSWORD\" --silent"]
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$MYSQL_ROOT_PASSWORD\" --silent"]
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+      volumes:
+        - name: mysql-data
+          persistentVolumeClaim:
+            claimName: mysql-pvc

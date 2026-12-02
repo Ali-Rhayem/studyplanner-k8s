@@ -7,8 +7,8 @@ dist/
 .env.*
 !.env.example
 *.pem
-kubeconfig*
-k3s.yaml
+/kubeconfig*
+/k3s.yaml
 helm/myapp/values-secret.yaml
 
 # helm
