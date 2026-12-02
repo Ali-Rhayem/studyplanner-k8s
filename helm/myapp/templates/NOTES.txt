@@ -1,0 +1,30 @@
+StudyPlanner has been deployed with Helm.
+
+  Release:    {{ .Release.Name }}  (revision {{ .Release.Revision }})
+  Namespace:  {{ .Release.Namespace }}
+  Frontend:   {{ .Values.frontend.image.repository }}:{{ .Values.frontend.image.tag }}  x{{ .Values.frontend.replicaCount }}
+  Backend:    {{ .Values.backend.image.repository }}:{{ .Values.backend.image.tag }}  x{{ .Values.backend.replicaCount }}
+  Database:   {{ .Values.database.image.repository }}:{{ .Values.database.image.tag }}  ({{ .Values.database.persistence.size }} volume)
+
+1. Watch the pods start (MySQL needs about a minute the first time):
+     kubectl get pods -n {{ .Release.Namespace }} -l app.kubernetes.io/instance={{ .Release.Name }} -w
+
+2. Open the application:
+{{- if .Values.ingress.enabled }}
+     http://{{ .Values.ingress.host }}
+     (add "<ingress IP>  {{ .Values.ingress.host }}" to your hosts file;
+      minikube with the docker driver: run "minikube tunnel" and use 127.0.0.1)
+{{- end }}
+{{- if eq .Values.frontend.service.type "NodePort" }}
+     minikube service {{ include "myapp.frontendName" . }} -n {{ .Release.Namespace }} --url
+{{- end }}
+     kubectl port-forward svc/{{ include "myapp.frontendName" . }} 8082:{{ .Values.frontend.service.port }} -n {{ .Release.Namespace }}
+     -> http://localhost:8082
+
+3. Demo login: demo@studyplanner.com / demo1234
+
+4. Useful commands:
+     helm status {{ .Release.Name }} -n {{ .Release.Namespace }}
+     helm history {{ .Release.Name }} -n {{ .Release.Namespace }}
+     helm upgrade {{ .Release.Name }} ./helm/myapp -n {{ .Release.Namespace }} --set backend.image.tag=v2.0 --set frontend.image.tag=v2.0
+     helm rollback {{ .Release.Name }} 1 -n {{ .Release.Namespace }}

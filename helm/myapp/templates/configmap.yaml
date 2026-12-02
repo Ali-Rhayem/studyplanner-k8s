@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "myapp.configName" . }}
+  labels:
+    {{- include "myapp.labels" . | nindent 4 }}
+data:
+  # application configuration
+  APP_NAME: {{ .Values.config.appName | quote }}
+  APP_ENVIRONMENT: {{ .Values.config.environment | quote }}
+  # database connection
+  DB_HOST: {{ include "myapp.databaseName" . | quote }}
+  DB_PORT: {{ .Values.database.service.port | quote }}
+  DB_NAME: {{ .Values.database.name | quote }}
+  DB_USER: {{ .Values.database.user | quote }}
+  # backend
+  PORT: {{ .Values.backend.service.port | quote }}
+  {{- range $key, $value := .Values.backend.env }}
+  {{ $key }}: {{ $value | quote }}
+  {{- end }}
+  # frontend -> backend (full DNS name: nginx does not use search domains)
+  BACKEND_URL: {{ printf "http://%s.%s.svc.cluster.local:%v" (include "myapp.backendName" .) .Release.Namespace .Values.backend.service.port | quote }}

@@ -1,0 +1,5 @@
+# Overrides for the K3s cluster:
+#   helm upgrade --install studyplanner ./helm/myapp -n m2-helm --create-namespace -f helm/myapp/values-k3s.yaml
+ingress:
+  className: traefik
+  host: studyplanner-helm.k3s
