@@ -1,0 +1,81 @@
+# Default values for myapp (StudyPlanner).
+# Override on the command line, e.g.
+#   helm upgrade --install studyplanner ./helm/myapp -n m2-helm --set backend.replicaCount=5
+# or with an extra file:  -f helm/myapp/values-k3s.yaml
+
+# ---------------------------------------------------------------- frontend
+frontend:
+  image:
+    repository: alirh12/studyplanner-frontend
+    tag: v1.0
+    pullPolicy: IfNotPresent
+  replicaCount: 3
+  service:
+    type: NodePort          # ClusterIP | NodePort | LoadBalancer
+    port: 80
+    nodePort: 30081         # only used when type is NodePort (30080 is used by the kubectl deployment)
+  resources:
+    requests: { cpu: 20m, memory: 32Mi }
+    limits: { cpu: 250m, memory: 128Mi }
+
+# ---------------------------------------------------------------- backend
+backend:
+  image:
+    repository: alirh12/studyplanner-backend
+    tag: v1.0
+    pullPolicy: IfNotPresent
+  replicaCount: 3
+  service:
+    type: ClusterIP
+    port: 5000
+  # extra environment variables for the API (go into the ConfigMap)
+  env:
+    NODE_ENV: production
+    JWT_EXPIRES_IN: 2h
+    SEED_DEMO: "true"
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { cpu: 500m, memory: 256Mi }
+
+# ---------------------------------------------------------------- database
+database:
+  image:
+    repository: mysql
+    tag: "8.0"
+    pullPolicy: IfNotPresent
+  service:
+    port: 3306
+  name: studyplanner
+  user: studyplanner
+  args: ["--performance-schema=OFF", "--innodb-buffer-pool-size=64M", "--max-connections=100"]
+  persistence:
+    size: 1Gi
+    storageClass: ""        # "" = cluster default (minikube: standard, K3s: local-path)
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 1Gi }
+
+# ---------------------------------------------------------------- application configuration
+# (rendered into the ConfigMap, used as environment variables)
+config:
+  appName: StudyPlanner
+  environment: helm
+
+# ---------------------------------------------------------------- secrets
+# Lab values only. In real use pass them at install time:
+#   --set secrets.dbPassword=... --set secrets.mysqlRootPassword=... --set secrets.jwtSecret=...
+secrets:
+  mysqlRootPassword: RootPass-ChangeMe-2026
+  dbPassword: AppPass-ChangeMe-2026
+  jwtSecret: 7b1e5d9c3a8f4e2b6d0c9a7e5f3b1d8c2a6e4f0b9d7c5a3e1f8b6d4c2a0e9f7b
+
+# ---------------------------------------------------------------- ingress
+ingress:
+  enabled: true
+  className: nginx          # minikube: nginx, K3s: traefik
+  host: studyplanner-helm.local
+  annotations: {}
+
+# Docker Hub pull secret, only needed if the image repositories are private
+#   imagePullSecrets: [ { name: dockerhub-cred } ]
+imagePullSecrets: []

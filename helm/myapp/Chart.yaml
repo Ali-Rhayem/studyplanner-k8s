@@ -1,0 +1,15 @@
+apiVersion: v2
+name: myapp
+description: StudyPlanner (React + Express + MySQL) - AIDE 501 DevOps Assignment 3
+type: application
+# version of the chart itself
+version: 0.1.0
+# version of the application it deploys (default image tag)
+appVersion: "v1.0"
+keywords:
+  - studyplanner
+  - react
+  - express
+  - mysql
+maintainers:
+  - name: Ali Rhayem
