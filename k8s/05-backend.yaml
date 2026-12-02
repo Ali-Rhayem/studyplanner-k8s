@@ -1,0 +1,83 @@
+# Part 4 - the Express API. Starts with 3 replicas (part 5 scales it to 5, then 2).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: m2-project
+  labels:
+    app.kubernetes.io/name: backend
+    app.kubernetes.io/part-of: studyplanner
+  annotations:
+    kubernetes.io/change-cause: "initial deploy: studyplanner-backend v1.0"
+spec:
+  replicas: 3
+  revisionHistoryLimit: 10
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1          # at most 1 extra pod during an update
+      maxUnavailable: 0    # never go below the desired number of ready pods
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+        app.kubernetes.io/name: backend
+        app.kubernetes.io/part-of: studyplanner
+    spec:
+      # do not inject the old-style MYSQL_PORT / BACKEND_PORT ... variables into the pods
+      enableServiceLinks: false
+      # if your Docker Hub repositories are private, create the secret (docs/STEPS.md 4.0)
+      # and uncomment:
+      # imagePullSecrets:
+      #   - name: dockerhub-cred
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000      # the "node" user of the node:22-alpine image
+      containers:
+        - name: backend
+          image: alirh12/studyplanner-backend:v1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 5000
+          # ConfigMap -> every key becomes an environment variable (DB_HOST, DB_PORT, ...)
+          envFrom:
+            - configMapRef:
+                name: studyplanner-config
+          # Secret -> single keys as environment variables
+          env:
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: studyplanner-secret
+                  key: DB_PASSWORD
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: studyplanner-secret
+                  key: JWT_SECRET
+          # ready = API answers AND database reachable -> only then it gets traffic
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+          # alive = process listens on the port (does not depend on MySQL, so a DB outage
+          # does not cause restart loops)
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 90
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi

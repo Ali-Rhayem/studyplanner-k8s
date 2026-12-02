@@ -1,0 +1,7 @@
+# Part 4 - every resource of the project lives in this namespace
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: m2-project
+  labels:
+    app.kubernetes.io/part-of: studyplanner

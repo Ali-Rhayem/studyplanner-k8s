@@ -1,0 +1,16 @@
+# Part 4 - persistent storage for MySQL. No storageClassName -> the cluster default is used
+# (minikube: "standard" hostPath provisioner, K3s: "local-path").
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mysql-pvc
+  namespace: m2-project
+  labels:
+    app.kubernetes.io/name: mysql
+    app.kubernetes.io/part-of: studyplanner
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
