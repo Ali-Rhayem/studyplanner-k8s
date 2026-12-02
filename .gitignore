@@ -23,3 +23,6 @@ Thumbs.db
 
 # screenshots for the report live outside the repo
 screenshots/
+
+# personal notes / step-by-step guide (not part of the repo)
+docs/
