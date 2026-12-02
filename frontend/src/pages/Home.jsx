@@ -24,7 +24,7 @@ export default function Home() {
     <>
       <section className="hero">
         <div>
-          <h1>Stay on top of your semester.</h1>
+          <h1>Stay on top of your semester. <span className="muted">Now on Kubernetes</span></h1>
           <p className="lead">
             StudyPlanner helps university students organize courses, assignments and deadlines,
             so nothing slips through the cracks before exam season.
