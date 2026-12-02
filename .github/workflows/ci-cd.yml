@@ -1,0 +1,212 @@
+# Part 11 - CI/CD: test -> build & push images to Docker Hub -> deploy to Kubernetes
+#
+#   pull request to main : job 1 only (lint, build, validate manifests + Helm chart)
+#   push to main         : job 1 -> job 2 (push v1.<run> images) -> job 3 (deploy with Helm
+#                          on a fresh minikube cluster inside the runner + smoke test)
+#                          -> job 4 (optional) deploy to your own K3s VM via a self-hosted runner
+#
+# Repository settings needed (Settings > Secrets and variables > Actions):
+#   secrets:   DOCKERHUB_USERNAME, DOCKERHUB_TOKEN  (Docker Hub > Account settings > Personal access tokens)
+#   optional:  MYSQL_ROOT_PASSWORD, DB_PASSWORD, JWT_SECRET  (used by job 4)
+#   variable:  DEPLOY_TO_K3S = true   (only after you registered a self-hosted runner on the K3s VM)
+name: CI/CD - Kubernetes
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cicd-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE_TAG: v1.${{ github.run_number }}
+  RELEASE: studyplanner
+  NAMESPACE: m2-project
+
+jobs:
+  # ----------------------------------------------------------------------------------------
+  test:
+    name: 1. Lint, build and validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Backend - install and syntax check
+        working-directory: backend
+        run: |
+          npm ci --omit=dev
+          node --check server.js
+          for f in src/*.js src/*/*.js; do node --check "$f"; done
+
+      - name: Frontend - install, lint and build
+        working-directory: frontend
+        run: |
+          npm ci || npm install --no-audit --no-fund
+          npm run lint
+          npm run build
+
+      - uses: azure/setup-helm@v4
+
+      - name: Helm lint and render
+        run: |
+          helm lint helm/myapp
+          helm lint helm/myapp -f helm/myapp/values-k3s.yaml
+          helm template "$RELEASE" helm/myapp -n "$NAMESPACE" > rendered-chart.yaml
+          echo "Rendered $(grep -c '^kind:' rendered-chart.yaml) resources"
+
+      - name: Validate Kubernetes manifests (kubeconform)
+        run: |
+          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.7.0/kubeconform-linux-amd64.tar.gz | tar xz
+          ./kubeconform -strict -summary k8s/*.yaml k8s/ingress/*.yaml rendered-chart.yaml
+
+      - name: Build both images (no push)
+        run: |
+          docker build --build-arg APP_VERSION="$IMAGE_TAG" -t studyplanner-backend:ci ./backend
+          docker build --build-arg APP_VERSION="$IMAGE_TAG" -t studyplanner-frontend:ci ./frontend
+
+  # ----------------------------------------------------------------------------------------
+  build-push:
+    name: 2. Build and push to Docker Hub
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          push: true
+          build-args: APP_VERSION=${{ env.IMAGE_TAG }}
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/studyplanner-backend:${{ env.IMAGE_TAG }}
+            ${{ secrets.DOCKERHUB_USERNAME }}/studyplanner-backend:latest
+
+      - name: Frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          push: true
+          build-args: APP_VERSION=${{ env.IMAGE_TAG }}
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/studyplanner-frontend:${{ env.IMAGE_TAG }}
+            ${{ secrets.DOCKERHUB_USERNAME }}/studyplanner-frontend:latest
+
+      - name: Summary
+        run: |
+          echo "### Images pushed" >> "$GITHUB_STEP_SUMMARY"
+          echo "- \`${{ secrets.DOCKERHUB_USERNAME }}/studyplanner-backend:$IMAGE_TAG\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- \`${{ secrets.DOCKERHUB_USERNAME }}/studyplanner-frontend:$IMAGE_TAG\`" >> "$GITHUB_STEP_SUMMARY"
+
+  # ----------------------------------------------------------------------------------------
+  deploy-minikube:
+    name: 3. Deploy to minikube and smoke test
+    needs: build-push
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Start minikube
+        uses: medyagh/setup-minikube@latest
+        with:
+          cpus: 2
+          memory: 4000m
+
+      - uses: azure/setup-helm@v4
+
+      - name: Cluster info
+        run: |
+          kubectl version
+          kubectl get nodes -o wide
+
+      - name: Deploy with Helm
+        run: |
+          helm upgrade --install "$RELEASE" helm/myapp \
+            --namespace "$NAMESPACE" --create-namespace \
+            --set backend.image.repository=${{ secrets.DOCKERHUB_USERNAME }}/studyplanner-backend \
+            --set frontend.image.repository=${{ secrets.DOCKERHUB_USERNAME }}/studyplanner-frontend \
+            --set backend.image.tag="$IMAGE_TAG" \
+            --set frontend.image.tag="$IMAGE_TAG" \
+            --set ingress.enabled=false \
+            --wait --timeout 8m
+          kubectl get all,pvc,configmap,secret -n "$NAMESPACE"
+
+      - name: Smoke test
+        run: |
+          kubectl port-forward -n "$NAMESPACE" "svc/$RELEASE-myapp-frontend" 8080:80 > /tmp/pf.log 2>&1 &
+          sleep 5
+          # frontend page
+          curl -fsS http://localhost:8080/ | grep -q "<div id=\"root\">"
+          # frontend -> backend -> database
+          for i in $(seq 1 20); do
+            health=$(curl -fsS http://localhost:8080/api/health || true)
+            echo "$health"
+            echo "$health" | grep -q '"database":"up"' && break
+            sleep 6
+          done
+          echo "$health" | grep -q "\"version\":\"$IMAGE_TAG\""
+          # login with the demo account
+          curl -fsS -X POST http://localhost:8080/api/auth/login \
+            -H 'Content-Type: application/json' \
+            -d '{"email":"demo@studyplanner.com","password":"demo1234"}' | grep -q token
+          echo "Smoke test passed" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Debug output on failure
+        if: failure()
+        run: |
+          kubectl get pods -n "$NAMESPACE" -o wide
+          kubectl describe pods -n "$NAMESPACE"
+          kubectl logs -n "$NAMESPACE" -l app.kubernetes.io/name=backend --tail=100 --all-containers
+          kubectl get events -n "$NAMESPACE" --sort-by=.lastTimestamp
+
+  # ----------------------------------------------------------------------------------------
+  deploy-k3s:
+    name: 4. Deploy to the K3s VM (self-hosted runner)
+    needs: deploy-minikube
+    if: github.ref == 'refs/heads/main' && vars.DEPLOY_TO_K3S == 'true'
+    runs-on: [self-hosted, linux]
+    environment: k3s
+    env:
+      KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+      MYSQL_ROOT_PASSWORD: ${{ secrets.MYSQL_ROOT_PASSWORD }}
+      DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+      JWT_SECRET: ${{ secrets.JWT_SECRET }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Deploy with Helm
+        run: |
+          extra=()
+          [ -n "$MYSQL_ROOT_PASSWORD" ] && extra+=(--set-string "secrets.mysqlRootPassword=$MYSQL_ROOT_PASSWORD")
+          [ -n "$DB_PASSWORD" ] && extra+=(--set-string "secrets.dbPassword=$DB_PASSWORD")
+          [ -n "$JWT_SECRET" ] && extra+=(--set-string "secrets.jwtSecret=$JWT_SECRET")
+          helm upgrade --install "$RELEASE" helm/myapp \
+            --namespace m2-helm --create-namespace \
+            -f helm/myapp/values-k3s.yaml \
+            --set backend.image.repository=${{ secrets.DOCKERHUB_USERNAME }}/studyplanner-backend \
+            --set frontend.image.repository=${{ secrets.DOCKERHUB_USERNAME }}/studyplanner-frontend \
+            --set backend.image.tag="$IMAGE_TAG" \
+            --set frontend.image.tag="$IMAGE_TAG" \
+            "${extra[@]}" \
+            --wait --timeout 8m
+          kubectl get pods,svc,ingress -n m2-helm
+          helm history "$RELEASE" -n m2-helm
