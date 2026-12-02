@@ -1,0 +1,32 @@
+# Part 9 - Ingress for K3s (Traefik is the ingress controller K3s installs by default)
+#   http://studyplanner.k3s      (hosts file entry -> VM IP, see docs/STEPS.md 9.6)
+#   http://<VM-IP>/              (second rule without a host)
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: studyplanner
+  namespace: m2-project
+  labels:
+    app.kubernetes.io/part-of: studyplanner
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: studyplanner.k3s
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80
